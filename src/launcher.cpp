@@ -1,0 +1,184 @@
+#include "launcher.h"
+
+#include <windows.h>
+
+#include <array>
+#include <cstddef>
+#include <filesystem>
+#include <memory>
+#include <system_error>
+#include <utility>
+
+#include "app_constants.h"
+#include "browser_app.h"
+#include "include/cef_app.h"
+#include "include/cef_command_line.h"
+#include "profile_window.h"
+
+namespace play_apparatus {
+namespace {
+
+constexpr std::size_t kMaxPathLength = 32768;
+
+void ShowError(const wchar_t* message, HWND owner = nullptr) {
+  MessageBoxW(owner, message, kAppName, MB_OK | MB_ICONERROR);
+}
+
+std::filesystem::path GetExecutableDirectory() {
+  std::array<wchar_t, kMaxPathLength> path{};
+  const DWORD length =
+      GetModuleFileNameW(nullptr, path.data(), static_cast<DWORD>(path.size()));
+  if (length == 0 || length >= path.size()) {
+    return {};
+  }
+  return std::filesystem::path(path.data()).parent_path();
+}
+
+std::filesystem::path GetLocalAppDataDirectory() {
+  std::array<wchar_t, kMaxPathLength> path{};
+  const DWORD length = GetEnvironmentVariableW(L"LOCALAPPDATA", path.data(),
+                                               static_cast<DWORD>(path.size()));
+  if (length == 0 || length >= path.size()) {
+    return {};
+  }
+  return path.data();
+}
+
+}  // namespace
+
+int Launcher::Run(const CefMainArgs& arguments, void* sandbox_info) {
+  const std::filesystem::path executable_directory = GetExecutableDirectory();
+  if (executable_directory.empty()) {
+    ShowError(L"Could not locate the launcher executable.");
+    return 1;
+  }
+
+  const std::filesystem::path flash_dll =
+      executable_directory / L"Flash" / L"pepflashplayer.dll";
+  std::error_code error;
+  if (!std::filesystem::is_regular_file(flash_dll, error)) {
+    ShowError(L"Pepper Flash is missing from the launcher directory.");
+    return 1;
+  }
+
+  const std::filesystem::path local_app_data = GetLocalAppDataDirectory();
+  if (local_app_data.empty()) {
+    ShowError(L"Could not locate Local AppData.");
+    return 1;
+  }
+  const std::filesystem::path app_data = local_app_data / L"PlayApparatus";
+  const std::filesystem::path profile_directory = app_data / L"Profiles";
+  std::filesystem::create_directories(profile_directory, error);
+  if (error) {
+    ShowError(L"Could not create the launcher data directory.");
+    return 1;
+  }
+
+  // Hold the exclusive lock until CEF finishes writing profile data.
+  const HANDLE lock =
+      CreateFileW((app_data / L"launcher.lock").c_str(), GENERIC_WRITE, 0,
+                  nullptr, OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+  if (lock == INVALID_HANDLE_VALUE) {
+    ShowError(
+        GetLastError() == ERROR_SHARING_VIOLATION
+            ? L"Play Apparatus is already running. Use the profile picker "
+              L"to open another window."
+            : L"Could not lock the launcher data directory.");
+    return 1;
+  }
+  const std::unique_ptr<void, decltype(&CloseHandle)> data_lock(lock,
+                                                                &CloseHandle);
+
+  CefRefPtr<CefCommandLine> command_line = CefCommandLine::CreateCommandLine();
+  command_line->InitFromString(GetCommandLineW());
+  CefString start_url = command_line->GetSwitchValue("url");
+  if (start_url.empty()) {
+    start_url = kGameRoomUrl;
+  }
+  Launcher launcher(arguments.instance, profile_directory,
+                    std::move(start_url));
+
+  CefSettings settings;
+  settings.no_sandbox = sandbox_info == nullptr;
+  CefString(&settings.root_cache_path) = profile_directory.wstring();
+  CefString(&settings.user_data_path) = (app_data / L"BrowserData").wstring();
+  CefString(&settings.log_file) = (app_data / L"cef.log").wstring();
+  if (!CefInitialize(arguments, settings, new BrowserApp(launcher, flash_dll),
+                     sandbox_info)) {
+    ShowError(L"Could not initialize CEF 87.");
+    return 1;
+  }
+
+  CefRunMessageLoop();
+  CefShutdown();
+  return launcher.exit_code_;
+}
+
+Launcher::Launcher(HINSTANCE instance, std::filesystem::path profile_directory,
+                   CefString start_url)
+    : instance_(instance),
+      profiles_(std::move(profile_directory)),
+      start_url_(std::move(start_url)) {}
+
+Launcher::~Launcher() = default;
+
+void Launcher::Start() {
+  if (!ProfileWindow::RegisterWindowClass(instance_) || !profiles_.Load()) {
+    ShowError(L"Could not initialize the launcher or load its profiles.");
+    exit_code_ = 1;
+  } else if (!OpenProfile(profiles_.ReadLastOpenedId())) {
+    exit_code_ = 1;
+  }
+  QuitWhenIdle();
+}
+
+bool Launcher::OpenProfile(int id) {
+  const auto existing = windows_.find(id);
+  if (existing != windows_.end()) {
+    existing->second->Activate();
+    profiles_.RememberLastOpenedId(id);
+    return true;
+  }
+
+  CefRefPtr<ProfileWindow> window = new ProfileWindow(*this, id);
+  windows_.emplace(id, window);
+  if (!window->Open(instance_, start_url_)) {
+    windows_.erase(id);
+    ShowError(L"Could not open the browser for this profile.");
+    return false;
+  }
+  profiles_.RememberLastOpenedId(id);
+  return true;
+}
+
+void Launcher::CreateAndOpenProfile(HWND owner) {
+  const int id = profiles_.Create();
+  if (id == 0) {
+    ShowError(L"Could not create a profile directory.", owner);
+    return;
+  }
+  for (const auto& entry : windows_) {
+    entry.second->RefreshProfiles(profiles_.ids());
+  }
+  OpenProfile(id);
+}
+
+void Launcher::OnWindowClosed(int id) {
+  windows_.erase(id);
+  QuitWhenIdle();
+}
+
+void Launcher::OnBrowserOpened() { ++browser_count_; }
+
+void Launcher::OnBrowserClosed() {
+  --browser_count_;
+  QuitWhenIdle();
+}
+
+void Launcher::QuitWhenIdle() const {
+  if (browser_count_ == 0 && windows_.empty()) {
+    CefQuitMessageLoop();
+  }
+}
+
+}  // namespace play_apparatus

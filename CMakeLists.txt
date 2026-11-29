@@ -28,7 +28,20 @@ find_package(CEF REQUIRED)
 list(REMOVE_ITEM CEF_COMPILER_FLAGS /WX)
 add_subdirectory("${CEF_LIBCEF_DLL_WRAPPER_PATH}" libcef_dll_wrapper)
 
-add_executable(PlayApparatus WIN32 src/main.cpp)
+add_executable(PlayApparatus WIN32
+    src/app_constants.h
+    src/browser_app.cpp
+    src/browser_app.h
+    src/flash_request_context_handler.cpp
+    src/flash_request_context_handler.h
+    src/launcher.cpp
+    src/launcher.h
+    src/main.cpp
+    src/profile_store.cpp
+    src/profile_store.h
+    src/profile_window.cpp
+    src/profile_window.h
+)
 target_compile_features(PlayApparatus PRIVATE cxx_std_17)
 target_compile_definitions(PlayApparatus PRIVATE UNICODE _UNICODE NOMINMAX WIN32_LEAN_AND_MEAN)
 target_include_directories(PlayApparatus SYSTEM PRIVATE "${CEF_ROOT}")
