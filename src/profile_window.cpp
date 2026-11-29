@@ -9,9 +9,12 @@
 #include "app_constants.h"
 #include "app_resource.h"
 #include "flash_request_context_handler.h"
+#include "include/base/cef_bind.h"
 #include "include/cef_browser.h"
 #include "include/cef_frame.h"
+#include "include/cef_request.h"
 #include "include/cef_request_context.h"
+#include "include/wrapper/cef_closure_task.h"
 #include "launcher.h"
 #include "profile_store.h"
 
@@ -19,6 +22,18 @@ namespace play_apparatus {
 namespace {
 
 constexpr wchar_t kWindowClass[] = L"PlayApparatus.ProfileWindow";
+constexpr std::wstring_view kGamePage =
+    L"https://gameroom.games.mail.ru/app1744756";
+constexpr std::wstring_view kGamePageWithSlash =
+    L"https://gameroom.games.mail.ru/app1744756/";
+constexpr wchar_t kGamePlayPage[] =
+    L"https://gameroom.games.mail.ru/app1744756/play";
+
+void LoadGamePlayPage(CefRefPtr<CefFrame> frame) {
+  if (frame->IsValid()) {
+    frame->LoadURL(kGamePlayPage);
+  }
+}
 
 }  // namespace
 
@@ -83,6 +98,23 @@ void ProfileWindow::ClosePopups() {
 void ProfileWindow::SetProfileName(std::wstring_view name) {
   profile_name_ = name;
   UpdateCaption();
+}
+
+bool ProfileWindow::OnBeforeBrowse(CefRefPtr<CefBrowser> /*browser*/,
+                                   CefRefPtr<CefFrame> frame,
+                                   CefRefPtr<CefRequest> request,
+                                   bool /*user_gesture*/,
+                                   bool /*is_redirect*/) {
+  if (closing_ || !frame->IsMain() || request->GetMethod() != "GET") {
+    return false;
+  }
+  const std::wstring url = request->GetURL().ToWString();
+  if (url != kGamePage && url != kGamePageWithSlash) {
+    return false;
+  }
+
+  // Start the replacement after CEF has canceled the original navigation.
+  return CefPostTask(TID_UI, base::Bind(&LoadGamePlayPage, frame));
 }
 
 void ProfileWindow::OnAfterCreated(CefRefPtr<CefBrowser> browser) {

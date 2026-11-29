@@ -15,6 +15,7 @@
 #include "include/cef_frame.h"
 #include "include/cef_life_span_handler.h"
 #include "include/cef_load_handler.h"
+#include "include/cef_request_handler.h"
 
 namespace play_apparatus {
 
@@ -26,7 +27,8 @@ class ProfileWindow final : public CefClient,
                             public CefLifeSpanHandler,
                             public CefDisplayHandler,
                             public CefFocusHandler,
-                            public CefLoadHandler {
+                            public CefLoadHandler,
+                            public CefRequestHandler {
  public:
   ProfileWindow(Launcher& launcher, const Profile& profile);
 
@@ -42,6 +44,11 @@ class ProfileWindow final : public CefClient,
   CefRefPtr<CefDisplayHandler> GetDisplayHandler() override { return this; }
   CefRefPtr<CefFocusHandler> GetFocusHandler() override { return this; }
   CefRefPtr<CefLoadHandler> GetLoadHandler() override { return this; }
+  CefRefPtr<CefRequestHandler> GetRequestHandler() override { return this; }
+
+  bool OnBeforeBrowse(CefRefPtr<CefBrowser> browser, CefRefPtr<CefFrame> frame,
+                      CefRefPtr<CefRequest> request, bool user_gesture,
+                      bool is_redirect) override;
 
   void OnAfterCreated(CefRefPtr<CefBrowser> browser) override;
   void OnGotFocus(CefRefPtr<CefBrowser> browser) override;
