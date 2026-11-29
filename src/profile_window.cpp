@@ -4,7 +4,7 @@
 
 #include <algorithm>
 #include <string>
-#include <vector>
+#include <string_view>
 
 #include "app_constants.h"
 #include "flash_request_context_handler.h"
@@ -18,10 +18,6 @@ namespace play_apparatus {
 namespace {
 
 constexpr wchar_t kWindowClass[] = L"PlayApparatus.ProfileWindow";
-constexpr int kToolbarHeight = 42;
-constexpr int kProfilePicker = 101;
-constexpr int kNewProfile = 102;
-constexpr int kGameRoom = 103;
 
 }  // namespace
 
@@ -47,7 +43,7 @@ bool ProfileWindow::Open(HINSTANCE instance, const CefString& url) {
   if (!window) {
     return false;
   }
-  if (!CreateToolbar(instance) || !CreateBrowser(url)) {
+  if (!CreateBrowser(url)) {
     DestroyWindow(window);
     return false;
   }
@@ -81,23 +77,8 @@ void ProfileWindow::ClosePopups() {
   }
 }
 
-void ProfileWindow::RefreshProfiles(const std::vector<Profile>& profiles) {
-  SendMessageW(profile_picker_, CB_RESETCONTENT, 0, 0);
-  for (const Profile& profile : profiles) {
-    if (profile.id == id_) {
-      profile_name_ = profile.name;
-    }
-    const LRESULT item =
-        SendMessageW(profile_picker_, CB_ADDSTRING, 0,
-                     reinterpret_cast<LPARAM>(profile.name.c_str()));
-    if (item < 0) {
-      continue;
-    }
-    SendMessageW(profile_picker_, CB_SETITEMDATA, item, profile.id);
-    if (profile.id == id_) {
-      SendMessageW(profile_picker_, CB_SETCURSEL, item, 0);
-    }
-  }
+void ProfileWindow::SetProfileName(std::wstring_view name) {
+  profile_name_ = name;
   UpdateCaption();
 }
 
@@ -178,36 +159,6 @@ LRESULT CALLBACK ProfileWindow::WindowProc(HWND window, UINT message,
   return self->HandleMessage(message, w_param, l_param);
 }
 
-bool ProfileWindow::CreateToolbar(HINSTANCE instance) {
-  const HGDIOBJ font = GetStockObject(DEFAULT_GUI_FONT);
-  const auto add_control = [this, instance, font](const wchar_t* type,
-                                                  const wchar_t* label,
-                                                  DWORD style, int id, int left,
-                                                  int width, int height) {
-    const HWND control = CreateWindowExW(
-        0, type, label, WS_CHILD | WS_VISIBLE | WS_TABSTOP | style, left, 8,
-        width, height, window_,
-        reinterpret_cast<HMENU>(static_cast<INT_PTR>(id)), instance, nullptr);
-    if (control) {
-      SendMessageW(control, WM_SETFONT, reinterpret_cast<WPARAM>(font), TRUE);
-    }
-    return control;
-  };
-
-  game_room_ = add_control(L"BUTTON", L"Game Room", BS_PUSHBUTTON, kGameRoom,
-                           10, 108, 26);
-  profile_picker_ = add_control(L"COMBOBOX", L"", CBS_DROPDOWNLIST | WS_VSCROLL,
-                                kProfilePicker, 128, 160, 220);
-  new_profile_ = add_control(L"BUTTON", L"New Profile", BS_PUSHBUTTON,
-                             kNewProfile, 298, 108, 26);
-  if (!game_room_ || !profile_picker_ || !new_profile_) {
-    return false;
-  }
-
-  RefreshProfiles(launcher_.profiles().entries());
-  return true;
-}
-
 bool ProfileWindow::CreateBrowser(const CefString& url) {
   CefRequestContextSettings profile_settings;
   CefString(&profile_settings.cache_path) =
@@ -219,8 +170,6 @@ bool ProfileWindow::CreateBrowser(const CefString& url) {
 
   RECT bounds{};
   GetClientRect(window_, &bounds);
-  bounds.top = kToolbarHeight;
-  bounds.bottom = std::max(bounds.bottom, bounds.top);
   CefWindowInfo browser_window;
   browser_window.SetAsChild(window_, bounds);
 
@@ -235,9 +184,6 @@ LRESULT ProfileWindow::HandleMessage(UINT message, WPARAM w_param,
   switch (message) {
     case WM_SIZE:
       ResizeBrowser();
-      return 0;
-    case WM_COMMAND:
-      HandleCommand(w_param, reinterpret_cast<HWND>(l_param));
       return 0;
     case WM_CLOSE:
       if (!closing_) {
@@ -258,47 +204,6 @@ LRESULT ProfileWindow::HandleMessage(UINT message, WPARAM w_param,
   }
 }
 
-void ProfileWindow::HandleCommand(WPARAM w_param, HWND sender) {
-  if (!sender) {
-    return;
-  }
-
-  const WORD notification = HIWORD(w_param);
-  switch (LOWORD(w_param)) {
-    case kGameRoom:
-      if (sender == game_room_ && notification == BN_CLICKED && browser_) {
-        browser_->GetMainFrame()->LoadURL(kGameRoomUrl);
-      }
-      break;
-    case kNewProfile:
-      if (sender == new_profile_ && notification == BN_CLICKED) {
-        launcher_.CreateAndOpenProfile(window_);
-      }
-      break;
-    case kProfilePicker:
-      if (sender == profile_picker_ && notification == CBN_SELENDOK) {
-        OpenSelectedProfile();
-      }
-      break;
-    default:
-      break;
-  }
-}
-
-void ProfileWindow::OpenSelectedProfile() {
-  const LRESULT item = SendMessageW(profile_picker_, CB_GETCURSEL, 0, 0);
-  if (item == CB_ERR) {
-    return;
-  }
-
-  const LRESULT selected_id =
-      SendMessageW(profile_picker_, CB_GETITEMDATA, item, 0);
-  if (selected_id > 0 && selected_id != id_) {
-    RefreshProfiles(launcher_.profiles().entries());
-    launcher_.OpenProfile(static_cast<int>(selected_id));
-  }
-}
-
 void ProfileWindow::ResizeBrowser() {
   if (!browser_) {
     return;
@@ -306,10 +211,8 @@ void ProfileWindow::ResizeBrowser() {
 
   RECT bounds{};
   GetClientRect(window_, &bounds);
-  SetWindowPos(browser_->GetHost()->GetWindowHandle(), nullptr, 0,
-               kToolbarHeight, bounds.right,
-               std::max(0L, bounds.bottom - kToolbarHeight),
-               SWP_NOACTIVATE | SWP_NOZORDER);
+  SetWindowPos(browser_->GetHost()->GetWindowHandle(), nullptr, 0, 0,
+               bounds.right, bounds.bottom, SWP_NOACTIVATE | SWP_NOZORDER);
 }
 
 void ProfileWindow::UpdateCaption() {

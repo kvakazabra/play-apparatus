@@ -4,6 +4,7 @@
 #include <windows.h>
 
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "include/cef_base.h"
@@ -19,7 +20,7 @@ namespace play_apparatus {
 class Launcher;
 struct Profile;
 
-// Owns the native toolbar and handles CEF events for a profile and its popups.
+// Hosts the browser and handles CEF events for a profile and its popups.
 class ProfileWindow final : public CefClient,
                             public CefLifeSpanHandler,
                             public CefDisplayHandler,
@@ -32,7 +33,7 @@ class ProfileWindow final : public CefClient,
   bool Open(HINSTANCE instance, const CefString& url);
   void Activate();
   void Close();
-  void RefreshProfiles(const std::vector<Profile>& profiles);
+  void SetProfileName(std::wstring_view name);
 
   CefRefPtr<CefLifeSpanHandler> GetLifeSpanHandler() override { return this; }
   CefRefPtr<CefDisplayHandler> GetDisplayHandler() override { return this; }
@@ -51,11 +52,8 @@ class ProfileWindow final : public CefClient,
   static LRESULT CALLBACK WindowProc(HWND window, UINT message, WPARAM w_param,
                                      LPARAM l_param);
 
-  bool CreateToolbar(HINSTANCE instance);
   bool CreateBrowser(const CefString& url);
   LRESULT HandleMessage(UINT message, WPARAM w_param, LPARAM l_param);
-  void HandleCommand(WPARAM w_param, HWND sender);
-  void OpenSelectedProfile();
   void ResizeBrowser();
   void ClosePopups();
   void UpdateCaption();
@@ -65,9 +63,6 @@ class ProfileWindow final : public CefClient,
   std::wstring profile_name_;
   std::wstring page_title_;
   HWND window_ = nullptr;
-  HWND game_room_ = nullptr;
-  HWND profile_picker_ = nullptr;
-  HWND new_profile_ = nullptr;
   CefRefPtr<CefBrowser> browser_;
   std::vector<CefRefPtr<CefBrowser>> popups_;
   bool closing_ = false;

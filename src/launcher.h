@@ -30,8 +30,7 @@ class Launcher {
   void Quit();
   void ShowSettings();
   bool OpenProfile(int id);
-  int CreateProfile(HWND owner);
-  void CreateAndOpenProfile(HWND owner);
+  void CreateProfile(HWND owner);
   void RenameProfile(int id, std::wstring_view name, HWND owner);
   void DeleteProfile(int id, HWND owner);
 
@@ -46,7 +45,6 @@ class Launcher {
            CefString start_url);
 
   void QuitWhenIdle() const;
-  void RefreshProfiles(int selected_id = 0);
 
   HINSTANCE instance_;
   ProfileStore profiles_;

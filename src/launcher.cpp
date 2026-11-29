@@ -186,22 +186,15 @@ bool Launcher::OpenProfile(int id) {
   return true;
 }
 
-int Launcher::CreateProfile(HWND owner) {
+void Launcher::CreateProfile(HWND owner) {
   if (quitting_) {
-    return 0;
+    return;
   }
   const int id = profiles_.Create();
   if (id == 0) {
     ShowError(L"Could not create a profile directory.", owner);
   } else {
-    RefreshProfiles(id);
-  }
-  return id;
-}
-
-void Launcher::CreateAndOpenProfile(HWND owner) {
-  if (const int id = CreateProfile(owner); id != 0) {
-    OpenProfile(id);
+    settings_window_.RefreshProfiles(id);
   }
 }
 
@@ -210,7 +203,11 @@ void Launcher::RenameProfile(int id, std::wstring_view name, HWND owner) {
     return;
   }
   if (profiles_.Rename(id, name)) {
-    RefreshProfiles(id);
+    const auto window = windows_.find(id);
+    if (window != windows_.end()) {
+      window->second->SetProfileName(name);
+    }
+    settings_window_.RefreshProfiles(id);
   } else {
     ShowError(L"Could not rename the profile.", owner);
   }
@@ -229,14 +226,7 @@ void Launcher::DeleteProfile(int id, HWND owner) {
     const CefRefPtr<ProfileWindow> window = existing->second;
     window->Close();
   }
-  RefreshProfiles();
-}
-
-void Launcher::RefreshProfiles(int selected_id) {
-  for (const auto& entry : windows_) {
-    entry.second->RefreshProfiles(profiles_.entries());
-  }
-  settings_window_.RefreshProfiles(selected_id);
+  settings_window_.RefreshProfiles();
 }
 
 void Launcher::OnWindowClosed(int id) {
