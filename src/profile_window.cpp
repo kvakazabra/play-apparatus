@@ -23,16 +23,10 @@ constexpr int kProfilePicker = 101;
 constexpr int kNewProfile = 102;
 constexpr int kGameRoom = 103;
 
-std::wstring ProfileName(int id) { return L"Profile " + std::to_wstring(id); }
-
-std::wstring ProfileCaption(int id) {
-  return ProfileName(id) + L" - " + kAppName;
-}
-
 }  // namespace
 
-ProfileWindow::ProfileWindow(Launcher& launcher, int id)
-    : launcher_(launcher), id_(id) {}
+ProfileWindow::ProfileWindow(Launcher& launcher, const Profile& profile)
+    : launcher_(launcher), id_(profile.id), profile_name_(profile.name) {}
 
 bool ProfileWindow::RegisterWindowClass(HINSTANCE instance) {
   WNDCLASSW window_class{};
@@ -45,7 +39,7 @@ bool ProfileWindow::RegisterWindowClass(HINSTANCE instance) {
 }
 
 bool ProfileWindow::Open(HINSTANCE instance, const CefString& url) {
-  const std::wstring caption = ProfileCaption(id_);
+  const std::wstring caption = profile_name_ + L" - " + kAppName;
   const HWND window = CreateWindowExW(0, kWindowClass, caption.c_str(),
                                       WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN,
                                       CW_USEDEFAULT, CW_USEDEFAULT, 1120, 800,
@@ -63,39 +57,82 @@ bool ProfileWindow::Open(HINSTANCE instance, const CefString& url) {
 }
 
 void ProfileWindow::Activate() {
-  if (IsIconic(window_)) {
-    ShowWindow(window_, SW_RESTORE);
-  }
+  ShowWindow(window_, IsIconic(window_) ? SW_RESTORE : SW_SHOW);
   SetForegroundWindow(window_);
 }
 
-void ProfileWindow::RefreshProfiles(const std::vector<int>& profiles) {
+void ProfileWindow::Close() {
+  if (closing_) {
+    return;
+  }
+  closing_ = true;
+  ClosePopups();
+  if (browser_) {
+    browser_->GetHost()->CloseBrowser(true);
+  } else if (window_) {
+    DestroyWindow(window_);
+  }
+}
+
+void ProfileWindow::ClosePopups() {
+  const auto popups = popups_;
+  for (const auto& popup : popups) {
+    popup->GetHost()->CloseBrowser(true);
+  }
+}
+
+void ProfileWindow::RefreshProfiles(const std::vector<Profile>& profiles) {
   SendMessageW(profile_picker_, CB_RESETCONTENT, 0, 0);
-  for (const int id : profiles) {
-    const std::wstring name = ProfileName(id);
-    const LRESULT item = SendMessageW(profile_picker_, CB_ADDSTRING, 0,
-                                      reinterpret_cast<LPARAM>(name.c_str()));
+  for (const Profile& profile : profiles) {
+    if (profile.id == id_) {
+      profile_name_ = profile.name;
+    }
+    const LRESULT item =
+        SendMessageW(profile_picker_, CB_ADDSTRING, 0,
+                     reinterpret_cast<LPARAM>(profile.name.c_str()));
     if (item < 0) {
       continue;
     }
-    SendMessageW(profile_picker_, CB_SETITEMDATA, item, id);
-    if (id == id_) {
+    SendMessageW(profile_picker_, CB_SETITEMDATA, item, profile.id);
+    if (profile.id == id_) {
       SendMessageW(profile_picker_, CB_SETCURSEL, item, 0);
     }
   }
+  UpdateCaption();
 }
 
 void ProfileWindow::OnAfterCreated(CefRefPtr<CefBrowser> browser) {
   launcher_.OnBrowserOpened();
-  if (!browser->IsPopup()) {
+  if (browser->IsPopup()) {
+    popups_.push_back(browser);
+    if (closing_) {
+      browser->GetHost()->CloseBrowser(true);
+    }
+  } else {
     browser_ = browser;
     ResizeBrowser();
   }
 }
 
+bool ProfileWindow::DoClose(CefRefPtr<CefBrowser> browser) {
+  if (!closing_ && browser_ && browser_->IsSame(browser)) {
+    closing_ = true;
+    ClosePopups();
+  }
+  return false;
+}
+
 void ProfileWindow::OnBeforeClose(CefRefPtr<CefBrowser> browser) {
   if (browser_ && browser_->IsSame(browser)) {
     browser_ = nullptr;
+  } else {
+    const auto popup = std::find_if(popups_.begin(), popups_.end(),
+                                    [&browser](const auto& candidate) {
+                                      return candidate->IsSame(browser);
+                                    });
+    if (popup != popups_.end()) {
+      popups_.erase(popup);
+    }
   }
   launcher_.OnBrowserClosed();
 }
@@ -105,12 +142,9 @@ void ProfileWindow::OnTitleChange(CefRefPtr<CefBrowser> browser,
   if (browser->IsPopup()) {
     SetWindowTextW(browser->GetHost()->GetWindowHandle(),
                    title.ToWString().c_str());
-  } else if (window_) {
-    std::wstring caption = ProfileCaption(id_);
-    if (!title.empty()) {
-      caption = title.ToWString() + L" - " + caption;
-    }
-    SetWindowTextW(window_, caption.c_str());
+  } else {
+    page_title_ = title.ToWString();
+    UpdateCaption();
   }
 }
 
@@ -170,7 +204,7 @@ bool ProfileWindow::CreateToolbar(HINSTANCE instance) {
     return false;
   }
 
-  RefreshProfiles(launcher_.profiles().ids());
+  RefreshProfiles(launcher_.profiles().entries());
   return true;
 }
 
@@ -206,7 +240,9 @@ LRESULT ProfileWindow::HandleMessage(UINT message, WPARAM w_param,
       HandleCommand(w_param, reinterpret_cast<HWND>(l_param));
       return 0;
     case WM_CLOSE:
-      if (!browser_ || browser_->GetHost()->TryCloseBrowser()) {
+      if (!closing_) {
+        ShowWindow(window_, SW_HIDE);
+      } else if (!browser_ || browser_->GetHost()->TryCloseBrowser()) {
         DestroyWindow(window_);
       }
       return 0;
@@ -258,7 +294,7 @@ void ProfileWindow::OpenSelectedProfile() {
   const LRESULT selected_id =
       SendMessageW(profile_picker_, CB_GETITEMDATA, item, 0);
   if (selected_id > 0 && selected_id != id_) {
-    RefreshProfiles(launcher_.profiles().ids());
+    RefreshProfiles(launcher_.profiles().entries());
     launcher_.OpenProfile(static_cast<int>(selected_id));
   }
 }
@@ -274,6 +310,17 @@ void ProfileWindow::ResizeBrowser() {
                kToolbarHeight, bounds.right,
                std::max(0L, bounds.bottom - kToolbarHeight),
                SWP_NOACTIVATE | SWP_NOZORDER);
+}
+
+void ProfileWindow::UpdateCaption() {
+  if (!window_) {
+    return;
+  }
+  std::wstring caption = profile_name_ + L" - " + kAppName;
+  if (!page_title_.empty()) {
+    caption = page_title_ + L" - " + caption;
+  }
+  SetWindowTextW(window_, caption.c_str());
 }
 
 }  // namespace play_apparatus

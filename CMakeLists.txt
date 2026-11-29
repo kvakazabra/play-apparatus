@@ -41,6 +41,10 @@ add_executable(PlayApparatus WIN32
     src/profile_store.h
     src/profile_window.cpp
     src/profile_window.h
+    src/settings_window.cpp
+    src/settings_window.h
+    src/tray_icon.cpp
+    src/tray_icon.h
 )
 target_compile_features(PlayApparatus PRIVATE cxx_std_17)
 target_compile_definitions(PlayApparatus PRIVATE UNICODE _UNICODE NOMINMAX WIN32_LEAN_AND_MEAN)
@@ -48,7 +52,7 @@ target_include_directories(PlayApparatus SYSTEM PRIVATE "${CEF_ROOT}")
 target_compile_options(PlayApparatus PRIVATE /W4 /EHsc)
 set_property(TARGET PlayApparatus PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 target_link_options(PlayApparatus PRIVATE /LARGEADDRESSAWARE)
-target_link_libraries(PlayApparatus PRIVATE libcef_dll_wrapper "${CEF_LIB_RELEASE}" ${CEF_STANDARD_LIBS})
+target_link_libraries(PlayApparatus PRIVATE libcef_dll_wrapper "${CEF_LIB_RELEASE}" ${CEF_STANDARD_LIBS} shell32)
 
 if(USE_SANDBOX)
     target_compile_definitions(PlayApparatus PRIVATE CEF_USE_SANDBOX PSAPI_VERSION=1)

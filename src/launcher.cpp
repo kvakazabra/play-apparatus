@@ -81,8 +81,8 @@ int Launcher::Run(const CefMainArgs& arguments, void* sandbox_info) {
   if (lock == INVALID_HANDLE_VALUE) {
     ShowError(
         GetLastError() == ERROR_SHARING_VIOLATION
-            ? L"Play Apparatus is already running. Use the profile picker "
-              L"to open another window."
+            ? L"Play Apparatus is already running. Use its notification-area "
+              L"icon to open a profile."
             : L"Could not lock the launcher data directory.");
     return 1;
   }
@@ -97,6 +97,10 @@ int Launcher::Run(const CefMainArgs& arguments, void* sandbox_info) {
   }
   Launcher launcher(arguments.instance, profile_directory,
                     std::move(start_url));
+  if (!launcher.profiles_.Load()) {
+    ShowError(L"Could not load browser profiles.");
+    return 1;
+  }
 
   CefSettings settings;
   settings.no_sandbox = sandbox_info == nullptr;
@@ -111,6 +115,7 @@ int Launcher::Run(const CefMainArgs& arguments, void* sandbox_info) {
 
   CefRunMessageLoop();
   CefShutdown();
+  launcher.profiles_.PurgeDeletedProfiles();
   return launcher.exit_code_;
 }
 
@@ -118,21 +123,51 @@ Launcher::Launcher(HINSTANCE instance, std::filesystem::path profile_directory,
                    CefString start_url)
     : instance_(instance),
       profiles_(std::move(profile_directory)),
-      start_url_(std::move(start_url)) {}
+      start_url_(std::move(start_url)),
+      tray_(*this),
+      settings_window_(*this) {}
 
 Launcher::~Launcher() = default;
 
 void Launcher::Start() {
-  if (!ProfileWindow::RegisterWindowClass(instance_) || !profiles_.Load()) {
-    ShowError(L"Could not initialize the launcher or load its profiles.");
+  if (!ProfileWindow::RegisterWindowClass(instance_) ||
+      !tray_.Create(instance_)) {
+    ShowError(
+        L"Could not initialize the launcher or its notification-area icon.");
     exit_code_ = 1;
+    Quit();
   } else if (!OpenProfile(profiles_.ReadLastOpenedId())) {
-    exit_code_ = 1;
+    ShowSettings();
+  }
+}
+
+void Launcher::Quit() {
+  if (quitting_) {
+    return;
+  }
+  quitting_ = true;
+  tray_.Destroy();
+  settings_window_.Destroy();
+
+  // Closing a window can remove it from windows_ through a CEF callback.
+  const auto windows = windows_;
+  for (const auto& entry : windows) {
+    entry.second->Close();
   }
   QuitWhenIdle();
 }
 
+void Launcher::ShowSettings() {
+  if (!quitting_ && !settings_window_.Show(instance_)) {
+    ShowError(L"Could not open Settings.");
+  }
+}
+
 bool Launcher::OpenProfile(int id) {
+  const Profile* profile = profiles_.Find(id);
+  if (quitting_ || !profile) {
+    return false;
+  }
   const auto existing = windows_.find(id);
   if (existing != windows_.end()) {
     existing->second->Activate();
@@ -140,7 +175,7 @@ bool Launcher::OpenProfile(int id) {
     return true;
   }
 
-  CefRefPtr<ProfileWindow> window = new ProfileWindow(*this, id);
+  CefRefPtr<ProfileWindow> window = new ProfileWindow(*this, *profile);
   windows_.emplace(id, window);
   if (!window->Open(instance_, start_url_)) {
     windows_.erase(id);
@@ -151,16 +186,57 @@ bool Launcher::OpenProfile(int id) {
   return true;
 }
 
-void Launcher::CreateAndOpenProfile(HWND owner) {
+int Launcher::CreateProfile(HWND owner) {
+  if (quitting_) {
+    return 0;
+  }
   const int id = profiles_.Create();
   if (id == 0) {
     ShowError(L"Could not create a profile directory.", owner);
+  } else {
+    RefreshProfiles(id);
+  }
+  return id;
+}
+
+void Launcher::CreateAndOpenProfile(HWND owner) {
+  if (const int id = CreateProfile(owner); id != 0) {
+    OpenProfile(id);
+  }
+}
+
+void Launcher::RenameProfile(int id, std::wstring_view name, HWND owner) {
+  if (quitting_) {
     return;
   }
-  for (const auto& entry : windows_) {
-    entry.second->RefreshProfiles(profiles_.ids());
+  if (profiles_.Rename(id, name)) {
+    RefreshProfiles(id);
+  } else {
+    ShowError(L"Could not rename the profile.", owner);
   }
-  OpenProfile(id);
+}
+
+void Launcher::DeleteProfile(int id, HWND owner) {
+  if (quitting_) {
+    return;
+  }
+  if (!profiles_.QueueDeletion(id)) {
+    ShowError(L"Could not delete the profile.", owner);
+    return;
+  }
+  const auto existing = windows_.find(id);
+  if (existing != windows_.end()) {
+    const CefRefPtr<ProfileWindow> window = existing->second;
+    window->Close();
+  }
+  RefreshProfiles();
+}
+
+void Launcher::RefreshProfiles(int selected_id) {
+  for (const auto& entry : windows_) {
+    entry.second->RefreshProfiles(profiles_.entries());
+  }
+  settings_window_.RefreshProfiles(selected_id);
 }
 
 void Launcher::OnWindowClosed(int id) {
@@ -176,7 +252,7 @@ void Launcher::OnBrowserClosed() {
 }
 
 void Launcher::QuitWhenIdle() const {
-  if (browser_count_ == 0 && windows_.empty()) {
+  if (quitting_ && browser_count_ == 0 && windows_.empty()) {
     CefQuitMessageLoop();
   }
 }

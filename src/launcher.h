@@ -5,10 +5,13 @@
 
 #include <filesystem>
 #include <map>
+#include <string_view>
 
 #include "include/cef_app.h"
 #include "include/cef_base.h"
 #include "profile_store.h"
+#include "settings_window.h"
+#include "tray_icon.h"
 
 namespace play_apparatus {
 
@@ -24,8 +27,13 @@ class Launcher {
   Launcher& operator=(const Launcher&) = delete;
 
   void Start();
+  void Quit();
+  void ShowSettings();
   bool OpenProfile(int id);
+  int CreateProfile(HWND owner);
   void CreateAndOpenProfile(HWND owner);
+  void RenameProfile(int id, std::wstring_view name, HWND owner);
+  void DeleteProfile(int id, HWND owner);
 
   void OnWindowClosed(int id);
   void OnBrowserOpened();
@@ -38,11 +46,15 @@ class Launcher {
            CefString start_url);
 
   void QuitWhenIdle() const;
+  void RefreshProfiles(int selected_id = 0);
 
   HINSTANCE instance_;
   ProfileStore profiles_;
   CefString start_url_;
+  TrayIcon tray_;
+  SettingsWindow settings_window_;
   std::map<int, CefRefPtr<ProfileWindow>> windows_;
+  bool quitting_ = false;
   int browser_count_ = 0;
   int exit_code_ = 0;
 };
