@@ -2,6 +2,7 @@
 
 #include <windows.h>
 
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <filesystem>
@@ -170,20 +171,43 @@ bool Launcher::OpenProfile(int id) {
   }
   const auto existing = windows_.find(id);
   if (existing != windows_.end()) {
+    if (existing->second->is_closing()) {
+      return false;
+    }
     existing->second->Activate();
-    profiles_.RememberLastOpenedId(id);
-    return true;
+  } else {
+    CefRefPtr<ProfileWindow> window = new ProfileWindow(*this, *profile);
+    windows_.emplace(id, window);
+    if (!window->Open(instance_, start_url_)) {
+      windows_.erase(id);
+      ShowError(L"Could not open the browser for this profile.");
+      return false;
+    }
   }
-
-  CefRefPtr<ProfileWindow> window = new ProfileWindow(*this, *profile);
-  windows_.emplace(id, window);
-  if (!window->Open(instance_, start_url_)) {
-    windows_.erase(id);
-    ShowError(L"Could not open the browser for this profile.");
-    return false;
-  }
+  OnProfileActivated(id);
   profiles_.RememberLastOpenedId(id);
   return true;
+}
+
+void Launcher::CloseProfile(int id) {
+  const auto existing = windows_.find(id);
+  if (!quitting_ && existing != windows_.end()) {
+    const CefRefPtr<ProfileWindow> window = existing->second;
+    window->Close();
+  }
+}
+
+const Profile* Launcher::CurrentProfile() const {
+  for (auto id = activation_order_.rbegin(); id != activation_order_.rend();
+       ++id) {
+    const auto window = windows_.find(*id);
+    if (window != windows_.end() && !window->second->is_closing()) {
+      if (const Profile* profile = profiles_.Find(*id)) {
+        return profile;
+      }
+    }
+  }
+  return nullptr;
 }
 
 void Launcher::CreateProfile(HWND owner) {
@@ -221,16 +245,26 @@ void Launcher::DeleteProfile(int id, HWND owner) {
     ShowError(L"Could not delete the profile.", owner);
     return;
   }
-  const auto existing = windows_.find(id);
-  if (existing != windows_.end()) {
-    const CefRefPtr<ProfileWindow> window = existing->second;
-    window->Close();
-  }
+  CloseProfile(id);
   settings_window_.RefreshProfiles();
+}
+
+void Launcher::OnProfileActivated(int id) {
+  if (quitting_ ||
+      (!activation_order_.empty() && activation_order_.back() == id)) {
+    return;
+  }
+  activation_order_.erase(
+      std::remove(activation_order_.begin(), activation_order_.end(), id),
+      activation_order_.end());
+  activation_order_.push_back(id);
 }
 
 void Launcher::OnWindowClosed(int id) {
   windows_.erase(id);
+  activation_order_.erase(
+      std::remove(activation_order_.begin(), activation_order_.end(), id),
+      activation_order_.end());
   QuitWhenIdle();
 }
 

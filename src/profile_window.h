@@ -11,6 +11,7 @@
 #include "include/cef_browser.h"
 #include "include/cef_client.h"
 #include "include/cef_display_handler.h"
+#include "include/cef_focus_handler.h"
 #include "include/cef_frame.h"
 #include "include/cef_life_span_handler.h"
 #include "include/cef_load_handler.h"
@@ -24,6 +25,7 @@ struct Profile;
 class ProfileWindow final : public CefClient,
                             public CefLifeSpanHandler,
                             public CefDisplayHandler,
+                            public CefFocusHandler,
                             public CefLoadHandler {
  public:
   ProfileWindow(Launcher& launcher, const Profile& profile);
@@ -34,12 +36,15 @@ class ProfileWindow final : public CefClient,
   void Activate();
   void Close();
   void SetProfileName(std::wstring_view name);
+  bool is_closing() const { return closing_; }
 
   CefRefPtr<CefLifeSpanHandler> GetLifeSpanHandler() override { return this; }
   CefRefPtr<CefDisplayHandler> GetDisplayHandler() override { return this; }
+  CefRefPtr<CefFocusHandler> GetFocusHandler() override { return this; }
   CefRefPtr<CefLoadHandler> GetLoadHandler() override { return this; }
 
   void OnAfterCreated(CefRefPtr<CefBrowser> browser) override;
+  void OnGotFocus(CefRefPtr<CefBrowser> browser) override;
   bool DoClose(CefRefPtr<CefBrowser> browser) override;
   void OnBeforeClose(CefRefPtr<CefBrowser> browser) override;
   void OnTitleChange(CefRefPtr<CefBrowser> browser,

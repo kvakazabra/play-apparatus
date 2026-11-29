@@ -18,8 +18,9 @@ constexpr wchar_t kWindowClass[] = L"PlayApparatus.TrayIcon";
 constexpr UINT kIconId = 1;
 constexpr UINT kTrayMessage = WM_APP + 1;
 constexpr UINT kSettingsCommand = 1;
-constexpr UINT kCloseCommand = 2;
-constexpr UINT kFirstProfileCommand = 3;
+constexpr UINT kCloseAllCommand = 2;
+constexpr UINT kCloseProfileCommand = 3;
+constexpr UINT kFirstProfileCommand = 4;
 
 NOTIFYICONDATAW IconData(HWND window) {
   NOTIFYICONDATAW icon{};
@@ -177,7 +178,17 @@ void TrayIcon::ShowMenu(POINT position) {
     AppendMenuW(profiles, MF_STRING | MF_GRAYED, 0, L"No profiles");
   }
   AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
-  AppendMenuW(menu, MF_STRING, kCloseCommand, L"Close");
+  const Profile* current = launcher_.CurrentProfile();
+  // Keep the command tied to the profile named when the menu was opened.
+  menu_close_profile_id_ = current ? current->id : 0;
+  if (current) {
+    const std::wstring label = L"Close " + EscapeMenuLabel(current->name);
+    AppendMenuW(menu, MF_STRING, kCloseProfileCommand, label.c_str());
+  } else {
+    AppendMenuW(menu, MF_STRING | MF_GRAYED, kCloseProfileCommand,
+                L"Close Profile");
+  }
+  AppendMenuW(menu, MF_STRING, kCloseAllCommand, L"Close All");
 
   if ((position.x == -1 && position.y == -1) ||
       (position.x == 0 && position.y == 0)) {
@@ -194,8 +205,10 @@ void TrayIcon::ShowMenu(POINT position) {
 void TrayIcon::HandleMenuCommand(UINT command) {
   if (command == kSettingsCommand) {
     launcher_.ShowSettings();
-  } else if (command == kCloseCommand) {
+  } else if (command == kCloseAllCommand) {
     launcher_.Quit();
+  } else if (command == kCloseProfileCommand) {
+    launcher_.CloseProfile(menu_close_profile_id_);
   } else if (command >= kFirstProfileCommand &&
              command - kFirstProfileCommand < menu_profile_ids_.size()) {
     launcher_.OpenProfile(menu_profile_ids_[command - kFirstProfileCommand]);

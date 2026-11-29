@@ -103,6 +103,16 @@ void ProfileWindow::OnAfterCreated(CefRefPtr<CefBrowser> browser) {
   }
 }
 
+void ProfileWindow::OnGotFocus(CefRefPtr<CefBrowser> browser) {
+  if (!closing_ && browser->IsPopup()) {
+    const HWND popup =
+        GetAncestor(browser->GetHost()->GetWindowHandle(), GA_ROOT);
+    if (popup && popup == GetForegroundWindow()) {
+      launcher_.OnProfileActivated(id_);
+    }
+  }
+}
+
 bool ProfileWindow::DoClose(CefRefPtr<CefBrowser> browser) {
   if (!closing_ && browser_ && browser_->IsSame(browser)) {
     closing_ = true;
@@ -190,6 +200,11 @@ bool ProfileWindow::CreateBrowser(const CefString& url) {
 LRESULT ProfileWindow::HandleMessage(UINT message, WPARAM w_param,
                                      LPARAM l_param) {
   switch (message) {
+    case WM_ACTIVATE:
+      if (!closing_ && LOWORD(w_param) != WA_INACTIVE) {
+        launcher_.OnProfileActivated(id_);
+      }
+      return DefWindowProcW(window_, message, w_param, l_param);
     case WM_SIZE:
       ResizeBrowser();
       return 0;
