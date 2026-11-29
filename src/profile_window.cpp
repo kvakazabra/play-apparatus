@@ -7,6 +7,7 @@
 #include <string_view>
 
 #include "app_constants.h"
+#include "app_resource.h"
 #include "flash_request_context_handler.h"
 #include "include/cef_browser.h"
 #include "include/cef_frame.h"
@@ -28,6 +29,8 @@ bool ProfileWindow::RegisterWindowClass(HINSTANCE instance) {
   WNDCLASSW window_class{};
   window_class.lpfnWndProc = WindowProc;
   window_class.hInstance = instance;
+  window_class.hIcon =
+      LoadIconW(instance, MAKEINTRESOURCEW(IDI_PLAY_APPARATUS));
   window_class.hCursor = LoadCursorW(nullptr, IDC_ARROW);
   window_class.hbrBackground = GetSysColorBrush(COLOR_BTNFACE);
   window_class.lpszClassName = kWindowClass;
@@ -88,6 +91,11 @@ void ProfileWindow::OnAfterCreated(CefRefPtr<CefBrowser> browser) {
     popups_.push_back(browser);
     if (closing_) {
       browser->GetHost()->CloseBrowser(true);
+    } else {
+      const HICON icon = LoadIconW(GetModuleHandleW(nullptr),
+                                   MAKEINTRESOURCEW(IDI_PLAY_APPARATUS));
+      SendMessageW(browser->GetHost()->GetWindowHandle(), WM_SETICON, ICON_BIG,
+                   reinterpret_cast<LPARAM>(icon));
     }
   } else {
     browser_ = browser;

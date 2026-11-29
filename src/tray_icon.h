@@ -31,6 +31,7 @@ class TrayIcon {
 
   Launcher& launcher_;
   HWND window_ = nullptr;
+  HICON icon_ = nullptr;
   UINT taskbar_created_message_ = 0;
   std::vector<int> menu_profile_ids_;
 };

@@ -7,6 +7,7 @@
 #include <string_view>
 
 #include "app_constants.h"
+#include "app_resource.h"
 #include "launcher.h"
 #include "profile_store.h"
 
@@ -45,6 +46,8 @@ bool SettingsWindow::Create(HINSTANCE instance) {
   WNDCLASSW window_class{};
   window_class.lpfnWndProc = WindowProc;
   window_class.hInstance = instance;
+  window_class.hIcon =
+      LoadIconW(instance, MAKEINTRESOURCEW(IDI_PLAY_APPARATUS));
   window_class.hCursor = LoadCursorW(nullptr, IDC_ARROW);
   window_class.hbrBackground = GetSysColorBrush(COLOR_BTNFACE);
   window_class.lpszClassName = kWindowClass;

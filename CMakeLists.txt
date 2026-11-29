@@ -4,6 +4,7 @@ project(PlayApparatus LANGUAGES C CXX)
 if(NOT WIN32 OR NOT MSVC OR NOT CMAKE_SIZEOF_VOID_P EQUAL 4)
     message(FATAL_ERROR "Play Apparatus requires an MSVC Win32 (x86) build.")
 endif()
+enable_language(RC)
 
 set(CEF_ROOT "" CACHE PATH "Extracted CEF 87.1.14 Windows x86 SDK")
 set(CEF_RUNTIME_DIR "" CACHE PATH "Optional directory containing matching CEF runtime binaries")
@@ -29,7 +30,10 @@ list(REMOVE_ITEM CEF_COMPILER_FLAGS /WX)
 add_subdirectory("${CEF_LIBCEF_DLL_WRAPPER_PATH}" libcef_dll_wrapper)
 
 add_executable(PlayApparatus WIN32
+    app.ico
+    app.rc
     src/app_constants.h
+    src/app_resource.h
     src/browser_app.cpp
     src/browser_app.h
     src/flash_request_context_handler.cpp
@@ -48,6 +52,7 @@ add_executable(PlayApparatus WIN32
 )
 target_compile_features(PlayApparatus PRIVATE cxx_std_17)
 target_compile_definitions(PlayApparatus PRIVATE UNICODE _UNICODE NOMINMAX WIN32_LEAN_AND_MEAN)
+target_include_directories(PlayApparatus PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
 target_include_directories(PlayApparatus SYSTEM PRIVATE "${CEF_ROOT}")
 target_compile_options(PlayApparatus PRIVATE /W4 /EHsc)
 set_property(TARGET PlayApparatus PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")

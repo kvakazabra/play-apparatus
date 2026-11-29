@@ -7,6 +7,7 @@
 #include <string_view>
 
 #include "app_constants.h"
+#include "app_resource.h"
 #include "launcher.h"
 #include "profile_store.h"
 
@@ -56,6 +57,13 @@ bool TrayIcon::Create(HINSTANCE instance) {
     return false;
   }
 
+  icon_ = static_cast<HICON>(LoadImageW(
+      instance, MAKEINTRESOURCEW(IDI_PLAY_APPARATUS), IMAGE_ICON,
+      GetSystemMetrics(SM_CXSMICON), GetSystemMetrics(SM_CYSMICON), 0));
+  if (!icon_) {
+    return false;
+  }
+
   // A hidden top-level window receives the Explorer restart broadcast.
   window_ = CreateWindowExW(WS_EX_TOOLWINDOW, kWindowClass, kAppName, WS_POPUP,
                             0, 0, 0, 0, nullptr, nullptr, instance, this);
@@ -73,13 +81,17 @@ void TrayIcon::Destroy() {
     DestroyWindow(window_);
     window_ = nullptr;
   }
+  if (icon_) {
+    DestroyIcon(icon_);
+    icon_ = nullptr;
+  }
 }
 
 bool TrayIcon::AddIcon() {
   NOTIFYICONDATAW icon = IconData(window_);
   icon.uFlags = NIF_MESSAGE | NIF_ICON | NIF_TIP | NIF_SHOWTIP;
   icon.uCallbackMessage = kTrayMessage;
-  icon.hIcon = LoadIconW(nullptr, IDI_APPLICATION);
+  icon.hIcon = icon_;
   lstrcpynW(icon.szTip, kAppName, ARRAYSIZE(icon.szTip));
   if (!Shell_NotifyIconW(NIM_ADD, &icon)) {
     return false;
